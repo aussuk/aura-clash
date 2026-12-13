@@ -127,7 +127,7 @@ Exit scans may be performed on consecutive turns.
 
 After an exit scan confirms that the exit is nearby, a player may decide to leave and must announce:
 
-**“Imma leave now bro.”**
+**“In this move, I'll exit the board.”**
 
 The announcement indicates that they are attempting to leave through their exit.
 
