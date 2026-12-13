@@ -156,7 +156,7 @@ Players must balance several competing considerations:
 - **Traps:** can affect the opponent, but may also you too.
 - **Empty squares:** provide no aura, but preserve uncertainty about the hidden grid.
 - **Movement:** exploring can reveal information, but repeated visits may be blocked by cooldowns.
-- **Exit scans:** can help narrow down the exit's location, but consume a turn and cannot be used consecutively.
+- **Exit scans:** can help narrow down the exit's location, but consume a turn without any movement.
 - **Memory:** scanned tiles for the exit might need to be remembered by the player to not waste rounds scanning a tile multiple times.
 - **Timing:** leaving early may protect a lead, while exploring longer may reveal more opportunities.
 
