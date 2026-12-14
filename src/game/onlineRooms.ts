@@ -34,12 +34,22 @@ type OnlineModRequirement = {
 
 export type OnlineRoomMessage =
   | { type: "state"; state: MatchState }
+  | { type: "chat"; messages: OnlineChatMessage[] }
+  | { type: "chat-error"; message: string }
   | { type: "move-options"; requestId: string; positions: Position[] }
   | { type: "move-options-error"; requestId: string; message: string }
   | { type: "error"; message: string };
 
+export type OnlineChatMessage = {
+  id: number;
+  player: PlayerId;
+  message: string;
+  created_at: string;
+};
+
 export type OnlineRoomConnection = {
   close(): void;
+  sendChat(message: string): Promise<void>;
   sendAction(action: Action): Promise<void>;
   sendTurn(actions: readonly Action[]): Promise<void>;
   requestMoveOptions(requestId: string, actions: readonly Action[]): Promise<void>;
@@ -303,6 +313,8 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
   private revision = -1;
   private closed = false;
   private pollTimer: number | null = null;
+  private chatRefreshPromise: Promise<void> | null = null;
+  private chatRefreshQueued = false;
   private readonly channel: RealtimeChannel;
 
   private constructor(
@@ -346,6 +358,14 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
         })
       );
     });
+    connection.channel.on("broadcast", { event: "chat-changed" }, () => {
+      void connection.refreshChat().catch(error =>
+        onMessage({
+          type: "chat-error",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      );
+    });
 
     let subscriptionSettled = false;
     await new Promise<void>((resolve, reject) => {
@@ -382,6 +402,7 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
 
     try {
       await connection.refreshState();
+      await connection.refreshChat();
     } catch (error) {
       connection.close();
       throw error;
@@ -390,6 +411,12 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
       void connection.refreshState().catch(error =>
         onMessage({
           type: "error",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      );
+      void connection.refreshChat().catch(error =>
+        onMessage({
+          type: "chat-error",
           message: error instanceof Error ? error.message : String(error),
         })
       );
@@ -402,6 +429,20 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
     this.closed = true;
     if (this.pollTimer !== null) window.clearInterval(this.pollTimer);
     void this.channel.unsubscribe();
+  }
+
+  async sendChat(message: string): Promise<void> {
+    const text = message.trim();
+    if (!text || text.length > 500) {
+      throw new Error("Chat messages must be between 1 and 500 characters.");
+    }
+    await postJson<{ ok: boolean }>(roomFunctionUrl(this.serverUrl), {
+      operation: "chat-send",
+      code: this.credentials.code,
+      token: this.credentials.token,
+      message: text,
+    });
+    await this.refreshChat();
   }
 
   async sendAction(action: Action): Promise<void> {
@@ -458,6 +499,46 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
       }
     );
     this.receiveState(result);
+  }
+
+  private async refreshChat(): Promise<void> {
+    if (this.closed) return;
+    if (this.chatRefreshPromise) {
+      this.chatRefreshQueued = true;
+      return this.chatRefreshPromise;
+    }
+
+    const refreshPromise = postJson<{ messages: OnlineChatMessage[] }>(
+      roomFunctionUrl(this.serverUrl),
+      {
+        operation: "chat-list",
+        code: this.credentials.code,
+        token: this.credentials.token,
+      }
+    ).then(result => {
+      if (!Array.isArray(result.messages) ||
+          result.messages.some(message =>
+            !Number.isSafeInteger(message.id) ||
+            (message.player !== 1 && message.player !== 2) ||
+            typeof message.message !== "string" ||
+            typeof message.created_at !== "string"
+          )) {
+        throw new Error("The room server returned invalid chat messages.");
+      }
+      this.onMessage({ type: "chat", messages: result.messages });
+    });
+    this.chatRefreshPromise = refreshPromise;
+    try {
+      await refreshPromise;
+    } finally {
+      if (this.chatRefreshPromise === refreshPromise) {
+        this.chatRefreshPromise = null;
+      }
+      if (this.chatRefreshQueued && !this.closed) {
+        this.chatRefreshQueued = false;
+        await this.refreshChat();
+      }
+    }
   }
 
   private receiveState(result: VersionedRoomState): void {
