@@ -50,7 +50,29 @@ describe("mod package inspection", () => {
       "assets/icon.svg",
     ]);
   });
+    expect(inspected.readme).toBe("Example docs");
+  });
 
+  it("finds root README files case-insensitively and ignores nested ones", () => {
+    const inspected = inspectModPackage(
+      "with-readme.zip",
+      packageZip(validManifest(), {
+        "mod.js": "export default {};",
+        "readme.MD": "# How to play\n\nUse the red tile.",
+        "docs/README.md": "Not the package README",
+      })
+    );
+    expect(inspected.readme).toBe("# How to play\n\nUse the red tile.");
+  });
+
+  it("rejects README files that exceed the display limit", () => {
+    expect(() => inspectModPackage(
+      "large-readme.zip",
+      packageZip(validManifest(), {
+        "mod.js": "export default {};",
+        "README.md": "x".repeat(256 * 1024 + 1),
+      })
+    )).toThrow("README.md must be 256 KiB or smaller");
   it("reports newer and incompatible API versions without running the entry", () => {
     const newer = inspectModPackage(
       "newer.zip",
