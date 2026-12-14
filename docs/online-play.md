@@ -1,10 +1,12 @@
 # Online play
 
-The browser app is a static site hosted on GitHub Pages. Supabase provides private room codes, authoritative match state, mod sharing, and realtime updates. The Edge Function validates actions and keeps each player's unrevealed board and private statuses hidden. A five-second state refresh is also used as a fallback if a realtime notification is missed.
+The browser app is a static site hosted on GitHub Pages. Supabase provides private room codes, authoritative match state, mod sharing, room chat, and realtime updates. The Edge Function validates actions and keeps each player's unrevealed board and private statuses hidden. A five-second state refresh is also used as a fallback if a realtime notification is missed.
 
 Online setup is simultaneous: each player privately edits and submits their board once, then both choose their starting squares. During play, movement and exit-announcement changes stay local until the active player selects **Submit turn**. Exit scans resolve immediately and reveal the result to the scanning player; they still need to submit the turn to pass control to the opponent. The server validates each action and sends player-specific state. Pass-and-play keeps its immediate, sequential setup and turn flow.
 
 Before starting a match or creating a room, choose the map's rows and columns (each can be 3–10). In an online room, the host's map size is used for both players.
+
+The room chat is available while waiting and during the match. Messages are limited to 500 characters, at most one message per player per second, and 500 messages per room. Messages are stored with that room and removed when the room itself expires/deletes.
 
 When a player requests move highlights, the Edge Function calculates destinations using the authoritative match state and returns them only to that player. A mod whose movement rules depend on hidden board information can indirectly reveal clues through those highlights.
 
@@ -18,7 +20,7 @@ When a player requests move highlights, the Edge Function calculates destination
    npx supabase link --project-ref YOUR_PROJECT_REF
    ```
 
-3. Apply the database migration and deploy the room function:
+3. Apply all database migrations and deploy the latest room function:
 
    ```sh
    npx supabase db push
@@ -26,6 +28,8 @@ When a player requests move highlights, the Edge Function calculates destination
    ```
 
    The function uses Supabase's server-side `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment values. Never put the service-role key in the browser, a GitHub Pages variable, or a committed file. The function's JWT gateway check is disabled intentionally; every room operation is instead authenticated with a high-entropy player token, and the database is only accessed with the server-side service role.
+
+   If a newly created room still uses a 4×4 board after selecting different dimensions, redeploy this function. The game reports a size mismatch when the deployed function is older than the browser build.
 
 4. In the Supabase dashboard, make sure Realtime is enabled for the project. The app uses private token-derived broadcast topics as update hints; match data itself is fetched from the Edge Function.
 
