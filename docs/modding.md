@@ -4,7 +4,7 @@ Built-in TypeScript mods run as application code and must be trusted. Imported Z
 
 ## Import package status
 
-The New Match screen validates and can locally install `.zip` files. It checks `manifest.json`, archive paths, size limits, the compiled JavaScript entry point, and API compatibility. ZIP parsing is bounded and entry paths are never extracted to the filesystem. The browser iframe and online QuickJS runtime are separate environments; package code does not execute in the application or Worker global context. Only install or join with packages you trust.
+The New Match screen validates and can locally install `.zip` files. It checks `manifest.json`, archive paths, size limits, the compiled JavaScript entry point, and API compatibility. A root-level `README.md` (up to 256 KiB) is shown as plain text during setup for enabled mods; nested README files are not treated as package documentation. ZIP parsing is bounded and entry paths are never extracted to the filesystem. The browser iframe and online QuickJS runtime are separate environments; package code does not execute in the application or Worker global context. Only install or join with packages you trust.
 
 The package entry must be self-contained JavaScript: imports and TypeScript are not supported, so bundle helper files into the entry before zipping. The browser package runtime supports tile-count setup constraints; it currently treats custom JavaScript setup validators as valid. The online Worker runs custom validators in QuickJS.
 
