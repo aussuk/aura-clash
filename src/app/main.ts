@@ -26,6 +26,7 @@ import {
   type OnlineModPackageUpload,
   type OnlineModPackageDownload,
   type OnlineRoomConnection,
+  type OnlineChatMessage,
   type OnlineRoomCredentials,
 } from "../game/onlineRooms";
 import {
@@ -60,6 +61,8 @@ type OnlineSession = {
   connecting: boolean;
   connectionAttempt: number;
   pending: boolean;
+  expectedMapSize?: { rows: number; cols: number };
+  mapSizeMismatch: boolean;
 };
 type OnlineSetupDraft = {
   grid: Tile[][];
@@ -69,6 +72,10 @@ let onlineSession: OnlineSession | null = null;
 let onlineError = "";
 let onlineSetupDraft: OnlineSetupDraft | null = null;
 let onlineTurnActions: Action[] = [];
+let roomChatMessages: OnlineChatMessage[] = [];
+let roomChatDraft = "";
+let roomChatSending = false;
+let roomChatError = "";
 let moveHighlights: Set<string> | null = null;
 let moveHighlightsLoading = false;
 let moveHighlightError = "";
@@ -80,6 +87,7 @@ let configured = false;
 let importedMods: GameMod[] = [];
 let importedRuntimes = new Map<string, PackageRuntime>();
 let installedPackages: InstalledModPackage[] = [];
+const modReadmes = new Map<string, string>();
 const defaultRoomServerUrl = import.meta.env.VITE_SUPABASE_URL ?? "";
 let packageLoadErrors: string[] = [];
 let selectingExit = false;
@@ -100,6 +108,7 @@ async function initializeInstalledPackages() {
 
 async function loadImportedMods() {
   const loaded: GameMod[] = [];
+  modReadmes.clear();
   for (const runtime of importedRuntimes.values()) runtime.dispose();
   importedRuntimes = new Map();
   for (const packageRecord of installedPackages) {
@@ -129,6 +138,9 @@ async function loadImportedMods() {
         inspected.assets
       );
       loaded.push(result.mod);
+      if (inspected.readme) {
+        modReadmes.set(packageRecord.key, inspected.readme);
+      }
       importedRuntimes.set(packageRecord.key, result.runtime);
     } catch (error) {
       packageLoadErrors.push(
@@ -208,6 +220,8 @@ async function installModPackage(
   try {
     await saveInstalledModPackage(record);
     installedPackages = await listInstalledModPackages();
+    if (inspected.readme) modReadmes.set(key, inspected.readme);
+    else modReadmes.delete(key);
   } catch (error) {
     result.runtime.dispose();
     throw error;
@@ -472,13 +486,17 @@ function getRoomMods(mods: readonly { id: string; version: string }[]): GameMod[
 async function enterOnlineRoom(
   serverUrl: string,
   credentials: OnlineRoomCredentials,
-  mods: readonly GameMod[]
+  mods: readonly GameMod[],
+  expectedMapSize?: { rows: number; cols: number }
 ): Promise<void> {
   clearMoveHighlights();
   onlineSetupDraft = null;
   onlineTurnActions = [];
+  roomChatMessages = [];
+  roomChatDraft = "";
+  roomChatError = "";
   registry = createModRegistry(mods);
-  state = createMatch(4, 4, registry);
+  state = createMatch(mapRows, mapCols, registry);
   handoffTarget = null;
   configured = true;
   onlineError = "";
@@ -492,12 +510,14 @@ async function enterOnlineRoom(
     connecting: false,
     connectionAttempt: 0,
     pending: false,
+    expectedMapSize,
+    mapSizeMismatch: false,
   };
   onlineSession = session;
   try {
     sessionStorage.setItem(
       "aura-clash.supabase-session",
-      JSON.stringify({ serverUrl, credentials })
+      JSON.stringify({ serverUrl, credentials, expectedMapSize })
     );
   } catch {
     onlineError = "Room connected, but this browser could not save reconnect details.";
@@ -519,6 +539,17 @@ async function connectSession(session: OnlineSession): Promise<void> {
       message => {
         if (onlineSession !== session || session.connectionAttempt !== attempt) return;
         if (message.type === "state") {
+          if (session.expectedMapSize &&
+              (message.state.config.rows !== session.expectedMapSize.rows ||
+                message.state.config.cols !== session.expectedMapSize.cols)) {
+            session.mapSizeMismatch = true;
+            session.pending = false;
+            session.connected = false;
+            onlineError =
+              `The room server created a ${message.state.config.rows}×${message.state.config.cols} map instead of the requested ${session.expectedMapSize.rows}×${session.expectedMapSize.cols}. Deploy the latest Supabase rooms function, then create a new room.`;
+            render();
+            return;
+          }
           mapRows = message.state.config.rows;
           mapCols = message.state.config.cols;
           if (message.state.phase !== "setup" ||
@@ -534,6 +565,11 @@ async function connectSession(session: OnlineSession): Promise<void> {
           session.pending = false;
           session.connected = true;
           onlineError = "";
+        } else if (message.type === "chat") {
+          roomChatMessages = message.messages;
+          roomChatError = "";
+        } else if (message.type === "chat-error") {
+          roomChatError = message.message;
         } else if (message.type === "move-options") {
           if (message.requestId !== onlineMoveOptionsRequestId) return;
           onlineMoveOptionsRequestId = null;
@@ -565,6 +601,14 @@ async function connectSession(session: OnlineSession): Promise<void> {
         render();
       }
     );
+    if (session.mapSizeMismatch) {
+      session.connection.close();
+      session.connection = null;
+      session.connecting = false;
+      session.connected = false;
+      render();
+      return;
+    }
     if (onlineSession !== session || session.connectionAttempt !== attempt) {
       session.connection.close();
       return;
@@ -846,7 +890,7 @@ function renderMatchConfig() {
         getOnlinePackageUploads(mods),
         mapSize
       );
-      await enterOnlineRoom(serverUrl, credentials, mods);
+      await enterOnlineRoom(serverUrl, credentials, mods, mapSize);
     } catch (error) {
       onlineError = error instanceof Error ? error.message : String(error);
       render();
@@ -912,7 +956,12 @@ function renderMatchConfig() {
       reconnectButton.disabled = true;
       try {
         const mods = getRoomMods(savedSession.credentials.mods);
-        await enterOnlineRoom(savedSession.serverUrl, savedSession.credentials, mods);
+        await enterOnlineRoom(
+          savedSession.serverUrl,
+          savedSession.credentials,
+          mods,
+          savedSession.expectedMapSize
+        );
       } catch (error) {
         onlineError = error instanceof Error ? error.message : String(error);
         render();
@@ -935,6 +984,7 @@ function renderMatchConfig() {
 function readStoredOnlineSession(): {
   serverUrl: string;
   credentials: OnlineRoomCredentials;
+  expectedMapSize?: { rows: number; cols: number };
 } | null {
   let value: string | null;
   try {
@@ -947,6 +997,7 @@ function readStoredOnlineSession(): {
     const saved = JSON.parse(value) as {
       serverUrl?: unknown;
       credentials?: Partial<OnlineRoomCredentials>;
+      expectedMapSize?: { rows?: unknown; cols?: unknown };
     };
     const credentials = saved.credentials;
     const mods = credentials?.mods;
@@ -964,6 +1015,20 @@ function readStoredOnlineSession(): {
         )) {
       return null;
     }
+    const expectedMapSize =
+      typeof saved.expectedMapSize?.rows === "number" &&
+        Number.isInteger(saved.expectedMapSize.rows) &&
+        saved.expectedMapSize.rows >= MIN_BOARD_DIMENSION &&
+        saved.expectedMapSize.rows <= MAX_BOARD_DIMENSION &&
+        typeof saved.expectedMapSize.cols === "number" &&
+        Number.isInteger(saved.expectedMapSize.cols) &&
+        saved.expectedMapSize.cols >= MIN_BOARD_DIMENSION &&
+        saved.expectedMapSize.cols <= MAX_BOARD_DIMENSION
+        ? {
+          rows: saved.expectedMapSize.rows,
+          cols: saved.expectedMapSize.cols,
+        }
+        : undefined;
     return {
       serverUrl: normalizeOnlineServerUrl(saved.serverUrl),
       credentials: {
@@ -972,6 +1037,7 @@ function readStoredOnlineSession(): {
         player: credentials.player,
         mods,
       },
+      expectedMapSize,
     };
   } catch {
     return null;
@@ -997,6 +1063,8 @@ function renderOnlineWaiting(
   mods.className = "muted";
   mods.textContent = `Room mods: ${modNames}`;
   panel.appendChild(mods);
+  appendModReadmes(panel);
+  appendRoomChat(panel);
   if (onlineError) {
     const errorLine = document.createElement("p");
     errorLine.className = "error";
@@ -1013,7 +1081,10 @@ function renderOnlineWaiting(
       panel.appendChild(clearQueued);
     }
   }
-  if (onlineSession && !onlineSession.connected && !onlineSession.connecting) {
+  if (onlineSession &&
+      !onlineSession.connected &&
+      !onlineSession.connecting &&
+      !onlineSession.mapSizeMismatch) {
     const session = onlineSession;
     const reconnect = document.createElement("button");
     reconnect.textContent = "Reconnect";
@@ -1072,6 +1143,7 @@ function renderSetup() {
     ? `<h2>Player ${player} — Secret Setup</h2><p class="muted">Only you can see and edit your grid. Changes are sent when you finish setup.</p>`
     : `<h2>Player ${player} — Secret Setup</h2><p class="muted">Pass the device before Player ${player === 1 ? 2 : 1} sees this screen.</p>`;
   appendOnlineRoomInfo(panel);
+  appendModReadmes(panel);
   if (onlineSession && state.setupReady[opponent]) {
     const opponentReady = document.createElement("p");
     opponentReady.className = "muted";
@@ -1145,6 +1217,28 @@ function renderSetup() {
   panel.appendChild(grid);
   const controls = document.createElement("div");
   controls.className = "controls";
+  const clearGrid = document.createElement("button");
+  clearGrid.textContent = "Clear grid";
+  clearGrid.title = "Set every tile to Empty. The selected exit stays in place.";
+  clearGrid.disabled = onlineSession !== null &&
+    (!onlineSession.connected || onlineSession.pending);
+  clearGrid.onclick = () => {
+    selectingExit = false;
+    const emptyGrid = Array.from({ length: state.config.rows }, () =>
+      Array.from({ length: state.config.cols }, () => ({ type: "empty" as const }))
+    );
+    if (onlineSession) {
+      onlineSetupDraft = {
+        grid: emptyGrid,
+        exit: setupExit ? { ...setupExit } : null,
+      };
+      onlineError = "";
+      render();
+      return;
+    }
+    void send({ type: "set-grid", player, grid: emptyGrid });
+  };
+  controls.appendChild(clearGrid);
   const exitButton = document.createElement("button");
   exitButton.textContent = selectingExit
     ? "Tap a square to place exit"
@@ -1544,10 +1638,10 @@ function renderFinished() {
   const winner = state.winner;
   const panel = document.createElement("main");
   panel.className = "stage";
-  appendOnlineRoomInfo(panel);
   panel.innerHTML = `<h2>Game Over</h2><p>Player ${winner} wins!</p>
     <p>Player 1 aura: ${state.players[1].aura}</p>
     <p>Player 2 aura: ${state.players[2].aura}</p>`;
+  appendOnlineRoomInfo(panel);
   const boards = document.createElement("div");
   boards.className = "board-wrap";
   boards.appendChild(createFullGrid(1));
@@ -1570,12 +1664,116 @@ function appendOnlineRoomInfo(panel: HTMLElement) {
     onlineSession.pending ? " — syncing turn…" : ""
   }`;
   panel.appendChild(roomInfo);
+  appendRoomChat(panel);
   if (onlineError) {
     const errorLine = document.createElement("p");
     errorLine.className = "error";
     errorLine.textContent = onlineError;
     panel.appendChild(errorLine);
   }
+}
+
+function appendModReadmes(panel: HTMLElement) {
+  const enabledReadmes = registry.mods.flatMap(mod => {
+    const readme = modReadmes.get(`${mod.id}@${mod.version}`);
+    const name = getAvailableMods().find(candidate =>
+      candidate.id === mod.id && candidate.version === mod.version
+    )?.name ?? mod.id;
+    return readme ? [{ name, readme }] : [];
+  });
+  if (enabledReadmes.length === 0) return;
+
+  const section = document.createElement("section");
+  section.className = "mod-readmes";
+  const heading = document.createElement("h3");
+  heading.textContent = "Mod instructions";
+  section.appendChild(heading);
+  for (const { name, readme } of enabledReadmes) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `${name} README`;
+    const content = document.createElement("pre");
+    content.textContent = readme;
+    details.append(summary, content);
+    section.appendChild(details);
+  }
+  panel.appendChild(section);
+}
+
+function appendRoomChat(panel: HTMLElement) {
+  if (!onlineSession) return;
+  const section = document.createElement("section");
+  section.className = "room-chat";
+  const heading = document.createElement("h3");
+  heading.textContent = "Room chat";
+  const messages = document.createElement("div");
+  messages.className = "room-chat-messages";
+  messages.setAttribute("aria-live", "polite");
+  for (const message of roomChatMessages) {
+    const line = document.createElement("p");
+    const author = document.createElement("strong");
+    author.textContent = `Player ${message.player}: `;
+    const body = document.createElement("span");
+    body.textContent = message.message;
+    line.append(author, body);
+    messages.appendChild(line);
+  }
+  if (roomChatMessages.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No messages yet.";
+    messages.appendChild(empty);
+  }
+  section.append(heading, messages);
+
+  if (roomChatError) {
+    const errorLine = document.createElement("p");
+    errorLine.className = "error";
+    errorLine.textContent = roomChatError;
+    section.appendChild(errorLine);
+  }
+
+  const form = document.createElement("form");
+  form.className = "room-chat-form";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 500;
+  input.autocomplete = "off";
+  input.placeholder = "Message your opponent";
+  input.value = roomChatDraft;
+  input.setAttribute("aria-label", "Chat message");
+  input.disabled = !onlineSession.connection || !onlineSession.connected ||
+    onlineSession.mapSizeMismatch || roomChatSending;
+  const send = document.createElement("button");
+  send.type = "submit";
+  send.textContent = roomChatSending ? "Sending…" : "Send";
+  send.disabled = input.disabled || !roomChatDraft.trim();
+  input.oninput = () => {
+    roomChatDraft = input.value;
+    send.disabled = input.disabled || !roomChatDraft.trim();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const connection = onlineSession?.connection;
+    const text = roomChatDraft.trim();
+    if (!connection || !text || roomChatSending) return;
+    roomChatSending = true;
+    roomChatError = "";
+    render();
+    try {
+      await connection.sendChat(text);
+      roomChatDraft = "";
+    } catch (error) {
+      roomChatError = error instanceof Error ? error.message : String(error);
+    } finally {
+      roomChatSending = false;
+      render();
+    }
+  };
+  form.append(input, send);
+  section.appendChild(form);
+  panel.appendChild(section);
+  messages.scrollTop = messages.scrollHeight;
 }
 
 function applyTileDisplay(cell: HTMLElement, type: Tile["type"]): string {
@@ -1642,7 +1840,7 @@ function showTileInfo(
   popover.replaceChildren();
 
   const heading = document.createElement("strong");
-  heading.textContent = `${type} tile`;
+  heading.textContent = type;
   const description = document.createElement("span");
   description.textContent =
     tile.description?.trim() || "This mod has not provided a description.";
