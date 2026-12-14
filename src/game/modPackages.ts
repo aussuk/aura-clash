@@ -9,6 +9,7 @@ const MAX_ARCHIVE_CONTENT_BYTES = 32 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_ENTRY_BYTES = 2 * 1024 * 1024;
 const MAX_TILE_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_README_BYTES = 256 * 1024;
 
 export type PackageImageAsset = {
   path: string;
@@ -36,6 +37,7 @@ export type InspectedPackage = {
   files: { path: string; size: number }[];
   entrySource: string;
   assets: PackageImageAsset[];
+  readme?: string;
 };
 
 type ArchiveFile = {
@@ -182,6 +184,21 @@ export function inspectModPackage(
     throw new Error(`The mod entry point is not valid UTF-8: ${toError(error).message}`);
   }
 
+  const readmeFile = files.find(file => file.path.toLowerCase() === "readme.md");
+  let readme: string | undefined;
+  if (readmeFile) {
+    if (readmeFile.actualSize > MAX_README_BYTES) {
+      throw new Error("README.md must be 256 KiB or smaller.");
+    }
+    try {
+      readme = new TextDecoder("utf-8", { fatal: true })
+        .decode(concatenate(readmeFile.contentChunks))
+        .trim();
+    } catch (error) {
+      throw new Error(`README.md is not valid UTF-8: ${toError(error).message}`);
+    }
+  }
+
   const assets: PackageImageAsset[] = [];
   for (const file of files) {
     if (file.path === "manifest.json" || file.path === manifest.entry) continue;
@@ -204,6 +221,7 @@ export function inspectModPackage(
     files: files.map(({ path, actualSize }) => ({ path, size: actualSize })),
     entrySource,
     assets,
+    ...(readme ? { readme } : {}),
   };
 }
 
