@@ -53,6 +53,14 @@ type RoomRequest = {
   requestId?: unknown;
   rows?: unknown;
   cols?: unknown;
+  message?: unknown;
+};
+
+type RoomChatMessage = {
+  id: number;
+  player: PlayerId;
+  message: string;
+  created_at: string;
 };
 
 const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -61,6 +69,8 @@ const ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ROOM_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_ACTIONS = 16;
 const MAX_ACTION_CHARS = 64 * 1024;
+const MAX_ROOM_CHAT_MESSAGES = 500;
+const ROOM_CHAT_INTERVAL_MS = 1000;
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST,OPTIONS",
@@ -237,7 +247,11 @@ function playerTopic(code: string, tokenHash: string): string {
   return `player:${code}:${tokenHash}`;
 }
 
-async function notifyPlayers(room: RoomRow, revision: number): Promise<void> {
+async function notifyPlayers(
+  room: RoomRow,
+  revision: number,
+  event: "state-changed" | "chat-changed" = "state-changed"
+): Promise<void> {
   const topics = [
     playerTopic(room.code, room.host_token_hash),
     ...(room.guest_token_hash
@@ -251,7 +265,7 @@ async function notifyPlayers(room: RoomRow, revision: number): Promise<void> {
     try {
       const result = await channel.send({
         type: "broadcast",
-        event: "state-changed",
+        event,
         payload: { revision },
       });
       if (result !== "ok") {
@@ -412,6 +426,71 @@ async function getPlayerState(body: RoomRequest): Promise<Response> {
   return jsonResponse({ revision: authorized.room.revision, state });
 }
 
+async function getRoomChat(body: RoomRequest): Promise<Response> {
+  if (typeof body.code !== "string" || typeof body.token !== "string") {
+    return errorResponse("Room credentials are invalid.", 400);
+  }
+  const authorized = await authorizeRoom(body.code.toUpperCase(), body.token);
+  if (!authorized) {
+    return errorResponse("Room not found or access token is invalid.", 401);
+  }
+  const { data, error } = await supabase
+    .from("game_room_messages")
+    .select("id,player,message,created_at")
+    .eq("room_code", authorized.room.code)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  const messages = (data as RoomChatMessage[]).reverse();
+  return jsonResponse({ messages });
+}
+
+async function sendRoomChat(body: RoomRequest): Promise<Response> {
+  if (typeof body.code !== "string" ||
+      typeof body.token !== "string" ||
+      typeof body.message !== "string") {
+    return errorResponse("The chat message or room credentials are invalid.", 400);
+  }
+  const message = body.message.trim();
+  if (!message || message.length > 500) {
+    return errorResponse("Chat messages must be between 1 and 500 characters.", 400);
+  }
+  const authorized = await authorizeRoom(body.code.toUpperCase(), body.token);
+  if (!authorized) {
+    return errorResponse("Room not found or access token is invalid.", 401);
+  }
+  const { count, error: countError } = await supabase
+    .from("game_room_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("room_code", authorized.room.code);
+  if (countError) throw countError;
+  if ((count ?? 0) >= MAX_ROOM_CHAT_MESSAGES) {
+    return errorResponse("This room has reached its chat message limit.", 429);
+  }
+  const { data: latestMessage, error: latestError } = await supabase
+    .from("game_room_messages")
+    .select("created_at")
+    .eq("room_code", authorized.room.code)
+    .eq("player", authorized.player)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestError) throw latestError;
+  if (latestMessage &&
+      Date.now() - Date.parse(latestMessage.created_at) < ROOM_CHAT_INTERVAL_MS) {
+    return errorResponse("Please wait a moment before sending another message.", 429);
+  }
+  const { error } = await supabase.from("game_room_messages").insert({
+    room_code: authorized.room.code,
+    player: authorized.player,
+    message,
+  });
+  if (error) throw error;
+  await notifyPlayers(authorized.room, authorized.room.revision, "chat-changed");
+  return jsonResponse({ ok: true }, 201);
+}
+
 async function applyRoomAction(
   body: RoomRequest,
   operation: "action" | "turn"
@@ -542,6 +621,10 @@ async function handleRequest(request: Request): Promise<Response> {
         return await roomInfo(body, body.operation);
       case "state":
         return await getPlayerState(body);
+      case "chat-list":
+        return await getRoomChat(body);
+      case "chat-send":
+        return await sendRoomChat(body);
       case "action":
       case "turn":
         return await applyRoomAction(body, body.operation);
