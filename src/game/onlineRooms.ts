@@ -50,6 +50,7 @@ export type OnlineChatMessage = {
 export type OnlineRoomConnection = {
   close(): void;
   sendChat(message: string): Promise<void>;
+  rematch(): Promise<void>;
   sendAction(action: Action): Promise<void>;
   sendTurn(actions: readonly Action[]): Promise<void>;
   requestMoveOptions(requestId: string, actions: readonly Action[]): Promise<void>;
@@ -452,6 +453,18 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
       message: text,
     });
     await this.refreshChat();
+  }
+
+  async rematch(): Promise<void> {
+    const result = await postJson<VersionedRoomState>(
+      roomFunctionUrl(this.serverUrl),
+      {
+        operation: "rematch",
+        code: this.credentials.code,
+        token: this.credentials.token,
+      }
+    );
+    this.receiveState(result);
   }
 
   async sendAction(action: Action): Promise<void> {

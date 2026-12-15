@@ -402,6 +402,15 @@ export function applyAction(
         };
       }
       next.players[action.player].exitAnnounced = !next.players[action.player].exitAnnounced;
+      if (next.players[action.player].position && opponentExit &&
+          samePosition(next.players[action.player].position!, opponentExit)) {
+        next.phase = "finished";
+        const otherPlayer = next.players[playerExitOwner];
+        if (player.aura > otherPlayer.aura) next.winner = action.player;
+        else if (otherPlayer.aura > player.aura) next.winner = playerExitOwner;
+        else next.winner = action.player;
+        return { ok: true, state: next, message: "You left the board." };
+      }
       return {
         ok: true as const,
         state: next,
@@ -468,12 +477,21 @@ export function applyAction(
         return { ok: false, state, reason: "Choose a starting square first." };
       }
       const from = { ...player.position };
+      const opponentState = next.players[opponent(action.player)];
+      const exitPosition = opponentState.exit;
+      const leaving = player.exitAnnounced && player.exitFound;
+      if (leaving && (!exitPosition || !samePosition(action.to, exitPosition))) {
+        return {
+          ok: false,
+          state,
+          reason: "You must move onto the exit after announcing leaving.",
+        };
+      }
       const leavingFromCurrentSquare =
-        player.exitAnnounced &&
-        player.exitFound &&
+        leaving &&
         samePosition(from, action.to);
       const cooldownExpiresBefore = player.cooldowns[key(action.to)];
-      if (cooldownExpiresBefore && cooldownExpiresBefore >= player.turnCount) {
+      if (!leaving && cooldownExpiresBefore && cooldownExpiresBefore >= player.turnCount) {
         return { ok: false, state, reason: "That square is on cooldown." };
       }
 
@@ -496,7 +514,6 @@ export function applyAction(
         player.cooldowns[key(from)] = player.turnCount + 1;
         player.position = { ...action.to };
 
-        const opponentState = next.players[opponent(action.player)];
         const ownTile = player.grid[action.to.row][action.to.col];
         const opponentTile = opponentState.grid[action.to.row][action.to.col];
         player.revealed[key(action.to)] = opponentTile.type;
@@ -641,6 +658,11 @@ export async function getValidMovePositions(
 
   const player = state.players[playerId];
   if (!player.position) return [];
+
+  if (player.exitAnnounced && player.exitFound) {
+    const exit = state.players[opponent(playerId)].exit;
+    return exit ? [{ ...exit }] : [];
+  }
 
   const from = { ...player.position };
   const positions: Position[] = [];
