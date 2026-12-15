@@ -49,7 +49,6 @@ describe("mod package inspection", () => {
       "README.md",
       "assets/icon.svg",
     ]);
-  });
     expect(inspected.readme).toBe("Example docs");
   });
 
@@ -73,6 +72,8 @@ describe("mod package inspection", () => {
         "README.md": "x".repeat(256 * 1024 + 1),
       })
     )).toThrow("README.md must be 256 KiB or smaller");
+  });
+
   it("reports newer and incompatible API versions without running the entry", () => {
     const newer = inspectModPackage(
       "newer.zip",
