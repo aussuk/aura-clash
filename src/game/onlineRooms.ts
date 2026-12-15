@@ -402,10 +402,19 @@ class SupabaseRoomConnection implements OnlineRoomConnection {
 
     try {
       await connection.refreshState();
-      await connection.refreshChat();
     } catch (error) {
       connection.close();
       throw error;
+    }
+    // Chat was added after the original room protocol. Keep the game usable
+    // when an older deployed function does not support chat-list yet.
+    try {
+      await connection.refreshChat();
+    } catch (error) {
+      onMessage({
+        type: "chat-error",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
     connection.pollTimer = window.setInterval(() => {
       void connection.refreshState().catch(error =>
