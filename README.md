@@ -19,7 +19,7 @@ Also I think there's a small problem with the base game (that's the reason I sta
 - Local games
 - More mod freedom
 - Support for more players
-- Cleaner home screen
+- Cleaner home screen ✓
 
 ---
 
