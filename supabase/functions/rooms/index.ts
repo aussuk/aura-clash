@@ -491,6 +491,46 @@ async function sendRoomChat(body: RoomRequest): Promise<Response> {
   return jsonResponse({ ok: true }, 201);
 }
 
+async function rematchRoom(body: RoomRequest): Promise<Response> {
+  if (typeof body.code !== "string" || typeof body.token !== "string") {
+    return errorResponse("Room credentials are invalid.", 400);
+  }
+  const code = body.code.toUpperCase();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const authorized = await authorizeRoom(code, body.token);
+    if (!authorized) return errorResponse("Room not found or access token is invalid.", 401);
+    const { room, player } = authorized;
+    if (room.state.phase !== "finished") {
+      return errorResponse("The current match has not finished yet.", 409);
+    }
+
+    const nextState = await withRegistry(room, registry =>
+      Promise.resolve(createMatch(room.state.config.rows, room.state.config.cols, registry))
+    );
+    const { data, error } = await supabase
+      .from("game_rooms")
+      .update({
+        state: nextState,
+        revision: room.revision + 1,
+        expires_at: new Date(Date.now() + ROOM_TTL_MS).toISOString(),
+      })
+      .eq("code", code)
+      .eq("revision", room.revision)
+      .gt("expires_at", new Date().toISOString())
+      .select("revision")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) continue;
+
+    const playerView = await withRegistry(room, registry =>
+      Promise.resolve(createPlayerView(nextState, player, registry))
+    );
+    await notifyPlayers(room, data.revision);
+    return jsonResponse({ revision: data.revision, state: playerView });
+  }
+  return errorResponse("The room changed while starting the rematch. Try again.", 409);
+}
+
 async function applyRoomAction(
   body: RoomRequest,
   operation: "action" | "turn"
@@ -625,6 +665,8 @@ async function handleRequest(request: Request): Promise<Response> {
         return await getRoomChat(body);
       case "chat-send":
         return await sendRoomChat(body);
+      case "rematch":
+        return await rematchRoom(body);
       case "action":
       case "turn":
         return await applyRoomAction(body, body.operation);
