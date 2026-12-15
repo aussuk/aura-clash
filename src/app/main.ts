@@ -61,6 +61,7 @@ type OnlineSession = {
   connecting: boolean;
   connectionAttempt: number;
   pending: boolean;
+  chatAvailable: boolean;
   expectedMapSize?: { rows: number; cols: number };
   mapSizeMismatch: boolean;
 };
@@ -510,6 +511,7 @@ async function enterOnlineRoom(
     connecting: false,
     connectionAttempt: 0,
     pending: false,
+    chatAvailable: false,
     expectedMapSize,
     mapSizeMismatch: false,
   };
@@ -568,6 +570,7 @@ async function connectSession(session: OnlineSession): Promise<void> {
         } else if (message.type === "chat") {
           roomChatMessages = message.messages;
           roomChatError = "";
+          session.chatAvailable = true;
         } else if (message.type === "chat-error") {
           roomChatError = message.message;
         } else if (message.type === "move-options") {
@@ -1743,7 +1746,7 @@ function appendRoomChat(panel: HTMLElement) {
   input.value = roomChatDraft;
   input.setAttribute("aria-label", "Chat message");
   input.disabled = !onlineSession.connection || !onlineSession.connected ||
-    onlineSession.mapSizeMismatch || roomChatSending;
+    onlineSession.mapSizeMismatch || !onlineSession.chatAvailable || roomChatSending;
   const send = document.createElement("button");
   send.type = "submit";
   send.textContent = roomChatSending ? "Sending…" : "Send";
