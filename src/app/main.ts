@@ -314,7 +314,23 @@ function queueOnlineTurnAction(action: Action) {
     queued => queued.type === "move" || queued.type === "scan-exit"
   );
   if (isPrimary && hasPrimary) return;
-  onlineTurnActions.push(action);
+  if (action.type === "toggle-exit-announcement") {
+    const queuedMoveIndex = onlineTurnActions.findIndex(
+      (queued): queued is Extract<Action, { type: "move" }> =>
+        queued.type === "move"
+    );
+    const queuedMove = queuedMoveIndex >= 0
+      ? onlineTurnActions[queuedMoveIndex] as Extract<Action, { type: "move" }>
+      : null;
+    const exit = state.players[action.player].exitFoundPosition;
+    if (queuedMove && exit && movementPositionKey(queuedMove.to) === movementPositionKey(exit)) {
+      onlineTurnActions.splice(queuedMoveIndex, 0, action);
+    } else {
+      onlineTurnActions.push(action);
+    }
+  } else {
+    onlineTurnActions.push(action);
+  }
   clearMoveHighlights();
   onlineError = "";
   render();
@@ -540,6 +556,7 @@ async function connectSession(session: OnlineSession): Promise<void> {
       session.credentials,
       message => {
         if (onlineSession !== session || session.connectionAttempt !== attempt) return;
+        let shouldRender = true;
         if (message.type === "state") {
           if (session.expectedMapSize &&
               (message.state.config.rows !== session.expectedMapSize.rows ||
@@ -568,10 +585,13 @@ async function connectSession(session: OnlineSession): Promise<void> {
           session.connected = true;
           onlineError = "";
         } else if (message.type === "chat") {
+          shouldRender = JSON.stringify(roomChatMessages) !== JSON.stringify(message.messages) ||
+            roomChatError !== "" || !session.chatAvailable;
           roomChatMessages = message.messages;
           roomChatError = "";
           session.chatAvailable = true;
         } else if (message.type === "chat-error") {
+          shouldRender = roomChatError !== message.message;
           roomChatError = message.message;
         } else if (message.type === "move-options") {
           if (message.requestId !== onlineMoveOptionsRequestId) return;
@@ -592,7 +612,7 @@ async function connectSession(session: OnlineSession): Promise<void> {
           session.pending = false;
           onlineError = message.message;
         }
-        render();
+        if (shouldRender) render();
       },
       () => {
         if (onlineSession !== session || session.connectionAttempt !== attempt) return;
@@ -1651,6 +1671,25 @@ function renderFinished() {
   boards.appendChild(createFullGrid(2));
   panel.appendChild(boards);
   if (onlineSession) {
+    const rematch = document.createElement("button");
+    rematch.textContent = onlineSession.pending ? "Starting rematch…" : "Play rematch";
+    rematch.disabled = onlineSession.pending || !onlineSession.connected;
+    rematch.onclick = async () => {
+      const connection = onlineSession?.connection;
+      if (!connection || !onlineSession || onlineSession.pending) return;
+      onlineSession.pending = true;
+      onlineError = "";
+      render();
+      try {
+        await connection.rematch();
+      } catch (error) {
+        onlineError = error instanceof Error ? error.message : String(error);
+      } finally {
+        if (onlineSession) onlineSession.pending = false;
+        render();
+      }
+    };
+    panel.appendChild(rematch);
     const exit = document.createElement("button");
     exit.textContent = "Leave room";
     exit.onclick = endOnlineSession;
