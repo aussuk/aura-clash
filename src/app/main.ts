@@ -668,7 +668,7 @@ function readMapSize(
 
 function renderMatchConfig() {
   const panel = document.createElement("main");
-  panel.className = "stage";
+  panel.className = "stage config-stage";
   panel.innerHTML = "<h2>New Match</h2><p class=\"muted\">Choose optional mods for this match.</p>";
   const availableMods = getAvailableMods();
   const modOptions = document.createElement("div");
@@ -1052,7 +1052,7 @@ function renderOnlineWaiting(
   headingText?: string
 ) {
   const panel = document.createElement("main");
-  panel.className = "stage";
+  panel.className = "stage waiting-stage";
   const heading = document.createElement("h2");
   heading.textContent = headingText ?? (waitingFor === null
     ? "Connecting to online room…"
@@ -1141,7 +1141,7 @@ function renderSetup() {
   const setupExit = draft ? draft.exit : playerState.exit;
   const opponent = player === 1 ? 2 : 1;
   const panel = document.createElement("main");
-  panel.className = "stage";
+  panel.className = "stage setup-stage";
   panel.innerHTML = onlineSession
     ? `<h2>Player ${player} — Secret Setup</h2><p class="muted">Only you can see and edit your grid. Changes are sent when you finish setup.</p>`
     : `<h2>Player ${player} — Secret Setup</h2><p class="muted">Pass the device before Player ${player === 1 ? 2 : 1} sees this screen.</p>`;
@@ -1161,7 +1161,7 @@ function renderSetup() {
   }
 
   const grid = document.createElement("div");
-  grid.className = "grid";
+  grid.className = "grid setup-grid";
   grid.style.gridTemplateColumns = `repeat(${state.config.cols}, var(--cell-size))`;
 
   for (let row = 0; row < state.config.rows; row++) {
@@ -1277,7 +1277,7 @@ function renderStarting() {
   const player = state.setupPlayer;
   const playerState = state.players[player];
   const panel = document.createElement("main");
-  panel.className = "stage";
+  panel.className = "stage starting-stage";
   panel.innerHTML = `<h2>Player ${player} — Choose Starting Square</h2>`;
   appendOnlineRoomInfo(panel);
   if (player === 2 && state.players[1].position) {
@@ -1322,7 +1322,7 @@ function renderPlaying() {
     action => action.type === "move" || action.type === "scan-exit"
   );
   const panel = document.createElement("main");
-  panel.className = "stage";
+  panel.className = "stage play-stage";
   panel.innerHTML = `<h2>Player ${player} — Turn ${state.turnNumber} — Your Score: ${current.aura}</h2>`;
   appendOnlineRoomInfo(panel);
   if (state.publicAnnouncements.length > 0) {
@@ -1455,7 +1455,7 @@ function renderPlaying() {
   scanStatus.className = "muted";
   scanStatus.textContent = current.exitFoundPosition
     ? `Exit found at row ${current.exitFoundPosition.row + 1}, column ${current.exitFoundPosition.col + 1}.`
-    : "No exit location found.";
+    : "Exit location not discovered yet. Use Scan exit to search nearby.";
   panel.appendChild(scanStatus);
   root.appendChild(panel);
 }
@@ -1662,7 +1662,7 @@ function renderFinished() {
 function appendOnlineRoomInfo(panel: HTMLElement) {
   if (!onlineSession) return;
   const roomInfo = document.createElement("p");
-  roomInfo.className = "muted";
+  roomInfo.className = "muted room-info";
   roomInfo.textContent = `Online room ${onlineSession.roomCode} — Player ${onlineSession.player}${
     onlineSession.pending ? " — syncing turn…" : ""
   }`;
