@@ -1,147 +1,184 @@
 :root {
   --cell-size: 56px;
-  color: #e6eef6;
-  background: #081826;
-  font-family: Inter, system-ui, sans-serif;
+  --page: #07111f;
+  --surface: #101e30;
+  --surface-raised: #15263a;
+  --border: rgba(180, 205, 232, .14);
+  --text: #e8f0fa;
+  --muted: #9aacc2;
+  --accent: #76d4f5;
+  color: var(--text);
+  background: var(--page);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% -20%, #19324e 0%, var(--page) 58%);
+}
+button, input { font: inherit; }
+button {
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid rgba(118, 212, 245, .25);
+  border-radius: 10px;
+  color: var(--accent);
+  background: #10243a;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+button:hover:not(:disabled) { background: #18334d; border-color: rgba(118, 212, 245, .55); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid rgba(118, 212, 245, .65);
+  outline-offset: 2px;
+}
+button:disabled { opacity: .48; cursor: not-allowed; }
+input {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: #091626;
+}
+h1, h2, h3, p { margin-top: 0; }
+h1, h2 { letter-spacing: -.025em; }
+h2 { margin-bottom: 4px; font-size: clamp(1.45rem, 3vw, 2rem); }
+h3 { margin-bottom: 8px; }
+.muted { color: var(--muted); line-height: 1.5; }
+.error { color: #ffaaaa; line-height: 1.45; }
+
 .stage {
+  width: min(100%, 1440px);
   min-height: 100vh;
   min-height: 100dvh;
-  box-sizing: border-box;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
-  background: linear-gradient(180deg, #071124, #081826);
+  margin: 0 auto;
+  padding: max(28px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, rgba(7, 17, 31, .12), rgba(7, 17, 31, .66));
 }
-.grid { display: grid; gap: 6px; }
-.board-wrap { display: flex; flex-wrap: wrap; gap: 16px; max-width: 100%; }
-.panel { padding: 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); }
+.panel, .online-room, .package-inspector, .installed-mod-manager,
+.mod-readmes, .room-chat, .announcement-panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(21, 38, 58, .92), rgba(13, 27, 44, .9));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .13);
+}
+.grid { display: grid; gap: 6px; width: max-content; }
 .cell {
-  width: var(--cell-size); height: var(--cell-size); border: 1px solid rgba(255,255,255,.08); border-radius: 6px;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #e6eef6; background: rgba(255,255,255,.03); font-weight: 700; cursor: pointer;
-  white-space: pre-line;
+  display: inline-flex;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 9px;
+  color: var(--text);
+  background: rgba(255,255,255,.035);
+  font-weight: 700;
   text-align: center;
+  white-space: pre-line;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.cell.hidden { background: #172235; color: #94a3b8; font-size: 1.2rem; }
+.cell.hidden { color: #94a3b8; background: #172539; font-size: 1.2rem; }
 .cell.exit { box-shadow: inset 0 0 0 3px #7dd3fc; }
 .cell.selected { outline: 3px solid #facc15; }
 .cell.valid-move { box-shadow: inset 0 0 0 3px #4ade80; }
 .cell.queued { outline: 3px dashed #38bdf8; }
 .cell.opponent-start { outline: 3px solid #f87171; }
-.cell.cooldown { opacity: 0.35; }
-.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-button { padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; color: #7dd3fc; background: #0b1220; cursor: pointer; }
-button:disabled { opacity: .45; cursor: not-allowed; }
-.muted { color: #94a3b8; }
-.start-match { display: block; margin-top: 16px; }
+.cell.cooldown { opacity: .4; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+.controls button { min-width: 130px; }
+.start-match { margin-top: 4px; }
 .mod-options { display: grid; gap: 8px; }
-.mod-options label { display: flex; align-items: center; gap: 6px; }
-.map-size-controls { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-.map-size-controls label { display: grid; gap: 6px; }
-.map-size-controls input {
-  box-sizing: border-box;
-  width: 120px;
-  padding: 10px 12px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 8px;
-  color: #e6eef6;
-  background: #0b1220;
-}
-.mod-readmes { display: grid; gap: 8px; margin: 16px 0; max-width: 720px; }
-.mod-readmes h3 { margin: 0; }
-.mod-readmes details { padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,.04); }
-.mod-readmes pre {
-  max-height: 240px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-}
-.room-chat { display: grid; gap: 8px; margin: 16px 0; max-width: 480px; }
-.room-chat h3, .room-chat p { margin: 0; }
-.room-chat-messages {
-  display: grid;
-  gap: 6px;
-  max-height: 180px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid rgba(255,255,255,.08);
-  border-radius: 8px;
-  background: rgba(0,0,0,.14);
-  overflow-wrap: anywhere;
-}
-.room-chat-form { display: flex; gap: 8px; }
-.room-chat-form input {
-  box-sizing: border-box;
-  flex: 1;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 8px;
-  color: #e6eef6;
-  background: #0b1220;
-}
-.room-chat-form button { flex: 0 0 auto; }
-.package-inspector { margin-top: 24px; max-width: 720px; }
-.online-room { display: grid; gap: 10px; margin-top: 20px; max-width: 720px; }
-.online-room h3, .online-room p { margin: 0; }
-.online-room label { display: grid; gap: 6px; }
-.online-room input {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 420px;
-  padding: 10px 12px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 8px;
-  color: #e6eef6;
-  background: #0b1220;
-}
-.online-room button { justify-self: start; }
+.mod-options label { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 9px; background: rgba(255,255,255,.035); }
+.mod-options input { width: 18px; height: 18px; min-height: auto; accent-color: #54c9ee; }
+.map-size-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+.map-size-controls label, .online-room label { display: grid; gap: 7px; color: var(--muted); }
+.map-size-controls input { width: 120px; }
+.package-inspector h3, .installed-mod-manager h3, .online-room h3 { margin-bottom: 8px; }
+.package-inspector p, .online-room p { line-height: 1.45; }
+.package-inspector input[type="file"] { max-width: 100%; }
 .package-result { overflow-wrap: anywhere; }
-.error { color: #fca5a5; }
-.installed-mod-manager { margin-top: 24px; }
-.installed-mod-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 720px; padding: 8px 0; }
+.installed-mod-manager { display: grid; gap: 8px; }
+.installed-mod-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.online-room { display: grid; gap: 12px; }
+.online-room input { width: 100%; }
+.online-room button { justify-self: start; }
+.mod-readmes { display: grid; gap: 10px; }
+.mod-readmes h3 { margin: 0; }
+.mod-readmes details { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.mod-readmes summary { cursor: pointer; }
+.mod-readmes pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
+.room-chat { display: grid; align-content: start; gap: 10px; margin: 12px 0; }
+.room-chat h3, .room-chat p { margin: 0; }
+.room-chat-messages { display: grid; gap: 8px; max-height: 260px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.16); overflow-wrap: anywhere; }
+.room-chat-messages p { line-height: 1.4; }
+.room-chat-form { display: flex; gap: 8px; }
+.room-chat-form input { flex: 1; min-width: 0; }
 .status-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.status-indicator { border-radius: 6px; padding: 4px 8px; }
-.announcement-panel { margin-bottom: 12px; }
-.tile-info-popover {
-  position: fixed;
-  z-index: 20;
-  box-sizing: border-box;
-  display: grid;
-  gap: 4px;
-  width: max-content;
-  max-width: min(210px, calc(100vw - 16px));
-  padding: 8px 10px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 7px;
-  color: #e6eef6;
-  background: #0b1220;
-  box-shadow: 0 4px 14px rgba(0,0,0,.35);
-  font-size: .82rem;
-  line-height: 1.3;
-  pointer-events: none;
-}
-.tile-info-aura { color: #7dd3fc; }
+.status-indicator { padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); }
+.announcement-panel { margin-bottom: 0; }
+.announcement-panel p:last-child { margin-bottom: 0; }
+.board-wrap { display: flex; flex-wrap: wrap; align-items: start; gap: 14px; min-width: 0; }
+.board-wrap > .panel { overflow: auto; max-width: 100%; }
+.room-info { margin: 8px 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 5px; background: rgba(118, 212, 245, .06); }
+.tile-info-popover { position: fixed; z-index: 20; display: grid; gap: 4px; width: max-content; max-width: min(230px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: #0c1929; box-shadow: 0 8px 24px rgba(0,0,0,.4); font-size: .86rem; line-height: 1.4; pointer-events: none; }
+.tile-info-aura { color: var(--accent); }
 
-@media (max-width: 700px) {
-  :root { --cell-size: clamp(42px, 11vw, 56px); }
-  .stage { padding: 12px max(10px, env(safe-area-inset-right)) 16px max(10px, env(safe-area-inset-left)); }
+/* Setup keeps the editable board prominent and puts room help in a sidebar. */
+.setup-stage, .play-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 360px); align-content: start; align-items: start; gap: 14px 20px; }
+.setup-stage > h2, .play-stage > h2 { grid-column: 1 / -1; margin: 0; }
+.setup-stage > .room-info, .play-stage > .room-info { grid-column: 1 / -1; }
+.setup-stage > .grid, .setup-stage > .controls, .setup-stage > .error, .setup-stage > .mod-readmes,
+.play-stage > .board-wrap, .play-stage > .controls, .play-stage > .error,
+.play-stage > .muted, .play-stage > .status-list, .play-stage > .announcement-panel { grid-column: 1; }
+.setup-stage > .room-chat, .play-stage > .room-chat { grid-column: 2; grid-row: 3 / span 8; position: sticky; top: 16px; width: 100%; margin: 0; }
+.setup-stage > .setup-grid { max-width: 100%; overflow: auto; }
+.config-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); align-content: start; align-items: start; gap: 14px 24px; }
+.config-stage > h2, .config-stage > p:first-of-type { grid-column: 1 / -1; margin-bottom: 0; }
+.config-stage > .mod-options, .config-stage > .package-inspector, .config-stage > .installed-mod-manager,
+.config-stage > .map-size-controls, .config-stage > .start-match { grid-column: 1; }
+.config-stage > .online-room { grid-column: 2; grid-row: 3 / span 6; position: sticky; top: 18px; width: 100%; margin: 0; }
+.waiting-stage { max-width: 900px; }
+.waiting-stage > h2 { margin-bottom: 12px; }
+
+@media (max-width: 850px) {
+  :root { --cell-size: clamp(42px, 8vw, 54px); }
+  .stage { padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+  .config-stage { grid-template-columns: minmax(0, 1fr) minmax(270px, .9fr); }
+  .setup-stage, .play-stage { grid-template-columns: minmax(0, 1fr) minmax(240px, 310px); gap: 12px; }
   .board-wrap { flex-direction: column; }
-  .panel { width: fit-content; max-width: 100%; overflow-x: auto; }
-  .grid { width: max-content; }
-  .controls { position: sticky; bottom: 0; z-index: 5; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: rgba(8,24,38,.96); }
-  button, .cell { min-height: 44px; }
-  .controls button { flex: 1 1 120px; min-height: 48px; }
-  .installed-mod-row { align-items: flex-start; flex-direction: column; }
-  .package-inspector { max-width: 100%; }
 }
-
-@media (max-width: 420px) and (orientation: portrait) {
-  :root { --cell-size: clamp(38px, 12vw, 48px); }
-  h1, h2, h3 { line-height: 1.2; }
+@media (max-width: 650px) {
+  :root { --cell-size: clamp(38px, 11vw, 50px); }
+  .stage { padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .config-stage, .setup-stage, .play-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .config-stage > *, .setup-stage > *, .play-stage > * { grid-column: 1 !important; grid-row: auto !important; }
+  .config-stage > .online-room, .setup-stage > .room-chat, .play-stage > .room-chat { position: static; width: 100%; }
+  .room-chat-messages { max-height: 200px; }
+  .board-wrap { flex-direction: column; }
+  .board-wrap > .panel { width: 100%; overflow: auto; }
+  .controls { position: sticky; bottom: 0; z-index: 5; margin: 0 -12px; padding: 9px 12px max(9px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: rgba(7, 17, 31, .96); backdrop-filter: blur(12px); }
+  .controls button { flex: 1 1 140px; min-height: 48px; }
+  .panel, .online-room, .package-inspector, .installed-mod-manager, .mod-readmes, .room-chat, .announcement-panel { padding: 13px; border-radius: 13px; }
+  .installed-mod-row { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 380px) {
+  :root { --cell-size: 38px; }
   .grid { gap: 4px; }
+  .controls button { flex-basis: 100%; }
+  .room-chat-form { flex-wrap: wrap; }
+  .room-chat-form button { width: 100%; }
 }
